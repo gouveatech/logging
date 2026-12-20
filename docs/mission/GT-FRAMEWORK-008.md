@@ -45,9 +45,9 @@ Public contracts: `HandlerInterface`, `FormatterInterface`, `ProcessorInterface`
 
 - Redaction (86): every sensitive-key spelling × every value type, nested depth, allow-list, 16 free-text secret shapes, personal-data preset, depth/item/node/string limits, recursive references, invalid UTF-8, 5 MB strings and 200,000-item arrays within 2 s, 8 ReDoS-style inputs under 0.5 s, pattern failure fails closed, objects never traversed, throwing `__toString`, exceptions (chain cut, traces opt-in without arguments).
 - Formatters (21): 12 injection vectors (LF, CRLF, CR, NUL, ESC, U+0085, U+2028/9, bidi, DEL), JSON validity, unencodable structure.
-- Logger (44): PSR-3 conformance, level skipping costs nothing (clock and processors not called), handler/processor/reporter failures, `FailurePolicy::Throw`, failure messages carry no record data, channels, immutability.
+- Logger, Level and channels (45): PSR-3 conformance, level skipping costs nothing (clock and processors not called), handler/processor/reporter failures, `FailurePolicy::Throw`, failure messages carry no record data, channels, immutability.
 - Handlers (52): permissions, hostile directories (7) and file names (17), symlink and dangling-symlink refusal, rotation generations with no loss and retention, age pruning, daily retention by date and count, partial streams, stderr in a child process, **4 real PHP processes writing and rotating the same file concurrently** (no torn, lost or duplicated line).
-- Isolation and security (19): tenants sharing one base logger, 3 interleaved Fibers, worker loop, scope not forgeable by context or processors, hostile identifiers, secrets never reach memory/text/JSON/stream outputs, log-forging inputs stay one line, hostile contexts bounded.
+- Isolation and security (19); Core, Multitenant and middleware (8): tenants sharing one base logger, 3 interleaved Fibers, worker loop, scope not forgeable by context or processors, hostile identifiers, secrets never reach memory/text/JSON/stream outputs, log-forging inputs stay one line, hostile contexts bounded.
 - Integration: Core provider and Application lifecycle, per-work-unit loggers, real Multitenant `TenantContext`, PSR-15 middleware with a real PSR-7 implementation.
 
 ## Quality gate
