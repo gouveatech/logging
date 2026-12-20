@@ -45,6 +45,15 @@ jobs:
       - name: PHPUnit
         run: composer test
 
+      - name: PHPUnit failure details
+        if: failure()
+        shell: bash
+        run: |
+          out="$(vendor/bin/phpunit --no-progress --colors=never 2>&1 | head -c 6000 || true)"
+          out="${out//'%'/'%25'}"
+          out="${out//$'\n'/'%0A'}"
+          echo "::error title=PHPUnit failure details::${out}"
+
       - name: PHPStan (maximum level)
         run: composer analyse
 
