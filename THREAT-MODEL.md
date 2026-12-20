@@ -8,13 +8,13 @@ Trust: application code and its configuration are trusted. Anything arriving fro
 
 | Threat | Mitigation | Evidence |
 |---|---|---|
-| Secret in structured context | Sensitive keys replaced whole at any depth (any value type, including objects and arrays) before any handler | `RedactorTest`, `IsolationAndSecurityTest::testNoSecretReachesAnyDestinationInAnyFormat` |
-| Secret in free text | Pattern scan: bearer, JWT, URL credentials, `key=value`/JSON pairs, auth/cookie header lines, PEM private keys, known token formats, user patterns. A pattern failure replaces the text with `[UNREDACTABLE: pattern failure]` | `RedactorTest` data providers |
+| Secret in structured context | Sensitive entries, including their untrusted field names, collapse to a generic key and value. Exact scalar values from sensitive entries are scrubbed across message, context, extra and exception text before any handler | `RedactorTest`, `IsolationAndSecurityTest::testNoSecretReachesAnyDestinationInAnyFormat` |
+| Secret in free text | Pattern scan: bearer, JWT, URL credentials, `key=value`/JSON pairs, auth/cookie header lines, PEM private keys, known token formats, user patterns. Exact values from sensitive context keys are also removed. An incomplete or opaque sensitive-value scan replaces textual fields with `[REDACTED]`; a pattern failure replaces the text with `[UNREDACTABLE: pattern failure]` | `RedactorTest` data providers and literal-scrub cases |
 | Secret added by a processor or scope | Redaction runs after processors and scope | `LoggerTest`, `IsolationAndSecurityTest` |
-| Secret in an exception | Message redacted, previous chain bounded, traces opt-in and without arguments | `RedactorTest` |
-| Secret in a failure report | Failure reasons are redacted, escaped and never include record data | `LoggerTest::testFailureMessagesNeverCarryRecordData` |
+| Secret in an exception | Message, code text, path and optional trace strings receive pattern and known-literal redaction; previous chain is bounded and traces are opt-in without arguments | `RedactorTest::testSensitiveContextValuesAreRemovedFromNestedExceptionAndMessageText`, trace tests |
+| Secret in a failure report | Arbitrary exception messages are omitted entirely; reports carry only component class, exception class and a fixed generic reason | `LoggerTest::testProcessorAndFormatterFailureMessagesCannotReachReportsOrThrowPolicy` |
 | Log injection (CRLF, ANSI, NUL, U+0085, U+2028/9, bidi) | Text escapes them; JSON encodes them; formatter output with an extra line break is refused | `FormatterTest`, `FileHandlerTest::testFormattersMayNotSpanLines` |
-| Forged tenant or correlation id | Scope fields are validated, stored in `extra`, applied last, and cannot be set from call context | `IsolationAndSecurityTest` |
+| Forged tenant, correlation id or record identity | Scope fields are validated and applied last; processors cannot replace the logger-owned channel, level or timestamp | `IsolationAndSecurityTest::testProcessorCannotReplaceLoggerIdentityOrTrustedScope` |
 | Oversized or recursive context | Depth, items, nodes, string and message limits; recursion terminates | `RedactorTest`, `IsolationAndSecurityTest::testHostileContextsAreBoundedEndToEnd` |
 | ReDoS | Bounded quantifiers, input truncated before scanning, regex failure fails closed | `RedactorTest::testHostileStringsDoNotCauseCatastrophicBacktracking` |
 | Malformed objects | Objects are not traversed; `__toString` is guarded; anonymous classes and closures print as `[object ...]` | `RedactorTest` |
@@ -27,10 +27,10 @@ Trust: application code and its configuration are trusted. Anything arriving fro
 
 ## Limits that remain (not defects)
 
-- **Free text is best effort.** A secret the patterns do not recognise, inside a message or inside a non-sensitive key, is written. A value such as `password=my secret phrase` in text is cut at the first whitespace unless quoted. Put secrets in context under a sensitive key.
+- **Free text is best effort for values not present under sensitive context keys.** A secret in a message with no matching pattern or keyed copy cannot be identified reliably. Put secrets in context under a sensitive key. A value such as `password=my secret phrase` in text is cut at the first whitespace unless quoted.
 - **Key matching is by normalised name.** Keys are lower-cased and stripped of everything but ASCII letters and digits before matching. `tokenizer` is redacted on purpose (it contains `token`); use `withAllowedKeys()` to exempt a harmless key. Names in other scripts need `withSensitiveKeys()`.
 - **Personal data** is protected only for configured keys and the opt-in patterns (e-mail, CPF, CNPJ, Luhn cards). Names and addresses in free text are not detected.
-- **Log directory permissions are the operator's job.** If an attacker can write to the directory they can race the open (a replaced directory or file is detected at open time, not between open and write) or fill the disk.
+- **Log directory permissions are the operator's job.** If an attacker can write to the directory, pathname-based PHP file operations cannot eliminate all directory-replacement races between validation and open. Keep the directory owned by the application user and non-writable by untrusted users. New and rotated files are created under a temporary restrictive umask before their configured mode is applied.
 - **Exceptions carry file paths and (with traces enabled) call paths.** Do not enable traces in logs that leave your trust boundary.
 - **`Stringable` objects are rendered** through `__toString()` (guarded, truncated, redacted) because PSR-3 interpolation requires it; a `__toString()` with side effects will run.
 - **Rotation is copy-truncate.** A file tailer sees truncation; a reader can observe a line moving between `name` and `name.1`, never a torn line.

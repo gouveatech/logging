@@ -59,6 +59,8 @@ Direct use: `redactArray()`, `redactValue()`, `redactMessage()`, `redactText()`,
 
 Default sensitive fragments: password, passwd, passphrase, pwd, secret, token, apikey, accesskey, privatekey, secretkey, signingkey, encryptionkey, authorization, cookie, credential, sessionid, phpsessid, csrf, xsrf, bearer, connectionstring, clientassertion. Exact: auth, pass, pin, otp, sid, jwt, dsn, cvv, cvc.
 
+At logger dispatch, an entry matched by a sensitive key is emitted under the generic `[REDACTED]` key with a `[REDACTED]` value. This also removes untrusted secret text embedded in the original key name. Scalar values found under sensitive keys are scrubbed from message, context, extra and rendered exception fields in that same record. If the bounded scan cannot inspect all relevant values, including an opaque object or resource under a sensitive key, textual fields fail closed to `[REDACTED]`. Free-text pattern matching remains best effort for secrets without a keyed copy.
+
 Rendering rules: `null`/bool/int unchanged; float `NAN`/`INF` become strings; strings are UTF-8 repaired, truncated (`...[truncated N bytes]`) and pattern-redacted; arrays are bounded (`[truncated: depth limit]`, `[N more items truncated]`, `[truncated: node limit]`); `Throwable` becomes `{class, message, code, file, line, previous, trace?}`; `DateTimeInterface` ISO-8601 with microseconds; enums by value or name; `Stringable` via guarded `__toString()`; any other object `[object ClassName]`; resources `[resource type]`.
 
 ## Formatters
@@ -86,7 +88,7 @@ Custom handler: implement `HandlerInterface` (`isHandling`, `handle`, `close`) o
 
 ## Failures
 
-`FailurePolicy::Report` (default) sends `HandlerFailure[]` to a `FailureReporterInterface` (`StderrFailureReporter`, `CollectingFailureReporter`); `FailurePolicy::Throw` throws `LoggingException` (with `->failures`) after all handlers ran. Failures describe the component, exception class and a sanitised reason, never record data.
+`FailurePolicy::Report` (default) sends `HandlerFailure[]` to a `FailureReporterInterface` (`StderrFailureReporter`, `CollectingFailureReporter`); `FailurePolicy::Throw` throws `LoggingException` (with `->failures`) after all handlers ran. A failure contains the component class, exception class and a fixed generic reason. The original exception message is omitted because arbitrary processor, formatter and handler errors can contain unredacted record data.
 
 ## Correlation, processors, clocks
 

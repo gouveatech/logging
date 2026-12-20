@@ -6,7 +6,6 @@ namespace GouveaTech\Logging\Internal;
 
 use GouveaTech\Logging\Failure\HandlerFailure;
 use GouveaTech\Logging\Formatter\TextFormatter;
-use GouveaTech\Logging\Redaction\Redactor;
 use Throwable;
 
 /** @internal Builds failure descriptions that carry no record data and no control characters. */
@@ -16,17 +15,10 @@ final class FailureFactory
     {
     }
 
-    public static function from(string $component, Throwable $error, Redactor $redactor): HandlerFailure
+    public static function from(string $component, Throwable $error): HandlerFailure
     {
-        try {
-            $reason = TextFormatter::escape($redactor->redactText($error->getMessage()));
-        } catch (Throwable) {
-            $reason = 'unavailable';
-        }
-        if (strlen($reason) > 300) {
-            $reason = substr($reason, 0, 300) . '...';
-        }
-
-        return new HandlerFailure(TextFormatter::escape($component), get_debug_type($error), $reason);
+        // Exception messages may contain arbitrary record data, credentials or personal information. Pattern
+        // scanning cannot prove them safe, so never copy exception text into a report or LoggingException.
+        return new HandlerFailure(TextFormatter::escape($component), get_debug_type($error), 'details omitted for confidentiality');
     }
 }

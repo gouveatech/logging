@@ -15,8 +15,8 @@ use UnitEnum;
  * Turns arbitrary PHP values into bounded, JSON-safe, secret-free data.
  *
  * Reliable guarantees:
- *  - A value stored under a sensitive key (password, token, cookie, authorization, api key, ...) is replaced as a
- *    whole, whatever its type, before anything reaches a handler.
+ *  - Entries stored under sensitive keys (password, token, cookie, authorization, api key, ...) are replaced as a
+ *    whole under a generic key, so neither their values nor attacker-controlled key names reach a handler.
  *  - Objects are never traversed. Only exceptions, dates, enums and Stringable objects are rendered.
  *  - Depth, item count, node count and string length are bounded, so hostile or recursive structures stay cheap.
  *  - Strings are valid UTF-8 afterwards.
@@ -215,14 +215,15 @@ final class Redactor
         if (is_int($key)) {
             return false;
         }
-        if (isset($this->keyCache[$key])) {
-            return $this->keyCache[$key];
+        $cacheKey = hash('sha256', $key);
+        if (isset($this->keyCache[$cacheKey])) {
+            return $this->keyCache[$cacheKey];
         }
         $normalised = self::normaliseKey($key);
         $sensitive = $normalised !== '' && !in_array($normalised, $this->allowed, true)
             && (in_array($normalised, $this->exact, true) || preg_match($this->keyRegex, $normalised) === 1);
         if (count($this->keyCache) < 512 && strlen($key) <= 128) {
-            $this->keyCache[$key] = $sensitive;
+            $this->keyCache[$cacheKey] = $sensitive;
         }
 
         return $sensitive;
@@ -237,23 +238,50 @@ final class Redactor
     public function redactArray(#[\SensitiveParameter] array $data): array
     {
         $nodes = 0;
-        $result = $this->array($data, 1, $nodes);
+        [$secrets, $tainted] = $this->sensitiveLiterals($data);
+        $result = $this->array($data, 1, $nodes, $secrets, $tainted);
 
         return $result;
+    }
+
+    /**
+     * Redacts one complete logger record. Literal values under sensitive keys are scrubbed from every text field,
+     * including exception details and the message, before any part can reach a handler.
+     *
+     * @param array<array-key, mixed> $context
+     * @param array<array-key, mixed> $extra
+     * @return array{message: string, context: array<array-key, mixed>, extra: array<array-key, mixed>}
+     *
+     * @internal
+     */
+    public function redactRecord(
+        #[\SensitiveParameter] string $message,
+        #[\SensitiveParameter] array $context,
+        #[\SensitiveParameter] array $extra,
+    ): array {
+        [$secrets, $tainted] = $this->sensitiveLiterals(['context' => $context, 'extra' => $extra]);
+        $nodes = 0;
+
+        return [
+            'message' => $this->redactTextWithLiterals($message, $this->maxMessageBytes, $secrets, $tainted),
+            'context' => $this->array($context, 1, $nodes, $secrets, $tainted),
+            'extra' => $this->array($extra, 1, $nodes, $secrets, $tainted),
+        ];
     }
 
     /** Redacts and bounds any value. */
     public function redactValue(#[\SensitiveParameter] mixed $value): mixed
     {
         $nodes = 0;
+        [$secrets, $tainted] = $this->sensitiveLiterals(is_array($value) ? $value : []);
 
-        return $this->value($value, 1, $nodes);
+        return $this->value($value, 1, $nodes, $secrets, $tainted);
     }
 
     /** Cleans (UTF-8, length) and pattern-redacts a message. */
     public function redactMessage(#[\SensitiveParameter] string $message): string
     {
-        return $this->applyPatterns($this->limitString($message, $this->maxMessageBytes));
+        return $this->redactTextWithLiterals($message, $this->maxMessageBytes, [], false);
     }
 
     /** Cleans (UTF-8, length) and pattern-redacts one string value. */
@@ -295,10 +323,10 @@ final class Redactor
 
     /**
      * @param array<array-key, mixed> $data
-     *
+     * @param list<string>           $secrets
      * @return array<array-key, mixed>
      */
-    private function array(array $data, int $depth, int &$nodes): array
+    private function array(array $data, int $depth, int &$nodes, array $secrets, bool $tainted): array
     {
         $result = [];
         $kept = 0;
@@ -314,16 +342,17 @@ final class Redactor
             }
             $safeKey = is_int($key) ? $key : $this->limitString($key, 256);
             if ($this->isSensitiveKey($key)) {
-                $result[$safeKey] = self::REPLACEMENT;
+                $result[self::REPLACEMENT] = self::REPLACEMENT;
                 continue;
             }
-            $result[$safeKey] = $this->value($value, $depth + 1, $nodes);
+            $result[$safeKey] = $this->value($value, $depth + 1, $nodes, $secrets, $tainted);
         }
 
         return $result;
     }
 
-    private function value(mixed $value, int $depth, int &$nodes): mixed
+    /** @param list<string> $secrets */
+    private function value(mixed $value, int $depth, int &$nodes, array $secrets, bool $tainted): mixed
     {
         if ($value === null || is_bool($value) || is_int($value)) {
             return $value;
@@ -332,75 +361,186 @@ final class Redactor
             return is_finite($value) ? $value : (is_nan($value) ? 'NAN' : ($value > 0 ? 'INF' : '-INF'));
         }
         if (is_string($value)) {
-            return $this->redactText($value);
+            return $this->redactTextWithLiterals($value, $this->maxStringBytes, $secrets, $tainted);
         }
         if (is_array($value)) {
             if ($depth > $this->maxDepth) {
                 return '[truncated: depth limit]';
             }
 
-            return $this->array($value, $depth, $nodes);
+            return $this->array($value, $depth, $nodes, $secrets, $tainted);
         }
         if (is_object($value)) {
-            return $this->object($value, $depth);
+            return $this->object($value, $depth, $secrets, $tainted);
         }
 
         return '[' . $this->resourceType($value) . ']';
     }
 
-    private function object(object $value, int $depth): mixed
+    /** @param list<string> $secrets */
+    private function object(object $value, int $depth, array $secrets, bool $tainted): mixed
     {
         if ($value instanceof Throwable) {
-            return $this->throwable($value, 1);
+            return $this->throwable($value, 1, $secrets, $tainted);
         }
         if ($value instanceof DateTimeInterface) {
-            return $value->format('Y-m-d\TH:i:s.uP');
+            return $this->redactTextWithLiterals($value->format('Y-m-d\TH:i:s.uP'), $this->maxStringBytes, $secrets, $tainted);
         }
         if ($value instanceof BackedEnum) {
-            return is_int($value->value) ? $value->value : $this->redactText($value->value);
+            return is_int($value->value) ? $value->value : $this->redactTextWithLiterals($value->value, $this->maxStringBytes, $secrets, $tainted);
         }
         if ($value instanceof UnitEnum) {
             return $value->name;
         }
         if ($value instanceof Stringable) {
-            return $this->redactText($this->stringableText($value));
+            return $this->redactTextWithLiterals($this->stringableText($value), $this->maxStringBytes, $secrets, $tainted);
         }
 
         return '[object ' . get_debug_type($value) . ']';
     }
 
-    /** @return array<string, mixed> */
-    private function throwable(Throwable $exception, int $level): array
+    /**
+     * @param list<string> $secrets
+     * @return array<string, mixed>
+     */
+    private function throwable(Throwable $exception, int $level, array $secrets, bool $tainted): array
     {
         $data = [
             'class' => get_debug_type($exception),
-            'message' => $this->redactText($exception->getMessage()),
-            'code' => is_int($exception->getCode()) ? $exception->getCode() : $this->redactText((string) $exception->getCode()),
-            'file' => $this->limitString($exception->getFile(), 512),
+            'message' => $this->redactTextWithLiterals($exception->getMessage(), $this->maxStringBytes, $secrets, $tainted),
+            'code' => is_int($exception->getCode()) ? $exception->getCode() : $this->redactTextWithLiterals((string) $exception->getCode(), $this->maxStringBytes, $secrets, $tainted),
+            'file' => $this->redactTextWithLiterals($exception->getFile(), 512, $secrets, $tainted),
             'line' => $exception->getLine(),
         ];
 
         if ($this->includeTraces) {
             $frames = [];
             foreach (array_slice($exception->getTrace(), 0, 20) as $frame) {
-                $frames[] = $this->limitString(sprintf(
+                $frames[] = $this->redactTextWithLiterals(sprintf(
                     '%s:%s %s%s%s',
                     $frame['file'] ?? '[internal]',
                     isset($frame['line']) ? (string) $frame['line'] : '?',
                     $frame['class'] ?? '',
                     $frame['type'] ?? '',
                     $frame['function'],
-                ), 512);
+                ), 512, $secrets, $tainted);
             }
             $data['trace'] = $frames;
         }
 
         $previous = $exception->getPrevious();
         if ($previous !== null) {
-            $data['previous'] = $level >= 5 ? '[truncated: previous chain limit]' : $this->throwable($previous, $level + 1);
+            $data['previous'] = $level >= 5 ? '[truncated: previous chain limit]' : $this->throwable($previous, $level + 1, $secrets, $tainted);
         }
 
         return $data;
+    }
+
+    /**
+     * @param array<array-key, mixed> $data
+     * @return array{list<string>, bool} sensitive string values and whether the bounded scan was incomplete
+     */
+    private function sensitiveLiterals(array $data): array
+    {
+        $values = [];
+        $seen = [];
+        $bytes = 0;
+        $nodes = 0;
+        $tainted = false;
+        $this->collectSensitiveLiterals($data, 1, $nodes, $values, $seen, $bytes, $tainted, false);
+        $secrets = $values;
+        usort($secrets, static fn (string $left, string $right): int => strlen($right) <=> strlen($left));
+
+        return [$secrets, $tainted];
+    }
+
+    /**
+     * @param array<array-key, mixed> $data
+     * @param list<string>            $values
+     * @param array<string, true>     $seen
+     */
+    private function collectSensitiveLiterals(
+        array $data,
+        int $depth,
+        int &$nodes,
+        array &$values,
+        array &$seen,
+        int &$bytes,
+        bool &$tainted,
+        bool $insideSensitiveValue,
+    ): void {
+        if ($depth > $this->maxDepth) {
+            $tainted = true;
+
+            return;
+        }
+
+        foreach ($data as $key => $value) {
+            if (++$nodes > $this->maxNodes) {
+                $tainted = true;
+
+                return;
+            }
+            $sensitive = $insideSensitiveValue || $this->isSensitiveKey($key);
+            if (is_array($value)) {
+                $this->collectSensitiveLiterals($value, $depth + 1, $nodes, $values, $seen, $bytes, $tainted, $sensitive);
+
+                continue;
+            }
+            if (!$sensitive) {
+                continue;
+            }
+            if (is_string($value)) {
+                $literal = $value;
+            } elseif (is_int($value)) {
+                $literal = (string) $value;
+            } elseif (is_float($value) && is_finite($value)) {
+                $literal = (string) $value;
+            } elseif ($value === null || is_bool($value)) {
+                continue;
+            } else {
+                // Do not invoke methods or inspect object/resource contents to discover a secret.
+                $tainted = true;
+
+                continue;
+            }
+
+            if ($literal === '') {
+                continue;
+            }
+            if (strlen($literal) > $this->maxStringBytes || $bytes + strlen($literal) > $this->maxMessageBytes) {
+                $tainted = true;
+
+                continue;
+            }
+            $fingerprint = hash('sha256', $literal);
+            if (!isset($seen[$fingerprint])) {
+                $seen[$fingerprint] = true;
+                $values[] = $literal;
+                $bytes += strlen($literal);
+            }
+        }
+    }
+
+    /** @param list<string> $secrets */
+    private function redactTextWithLiterals(string $text, int $limit, array $secrets, bool $tainted): string
+    {
+        if ($tainted) {
+            return self::REPLACEMENT;
+        }
+        $text = $this->applyPatterns($this->limitString($text, $limit));
+        if ($secrets === []) {
+            return $text;
+        }
+
+        // Protect markers inserted by the pattern pass from subsequent literal replacements.
+        $parts = explode(self::REPLACEMENT, $text);
+        foreach ($parts as &$part) {
+            $part = strtr($part, array_fill_keys($secrets, self::REPLACEMENT));
+        }
+        unset($part);
+
+        return implode(self::REPLACEMENT, $parts);
     }
 
     private function scalarText(mixed $value): string

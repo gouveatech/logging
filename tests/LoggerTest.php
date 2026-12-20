@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace GouveaTech\Logging\Tests;
 
 use GouveaTech\Logging\Clock\FixedClock;
+use GouveaTech\Logging\Contract\FormatterInterface;
 use GouveaTech\Logging\Contract\ProcessorInterface;
 use GouveaTech\Logging\Exception\LoggingException;
 use GouveaTech\Logging\Exception\UnknownChannelException;
@@ -12,6 +13,7 @@ use GouveaTech\Logging\Failure\CollectingFailureReporter;
 use GouveaTech\Logging\Failure\FailurePolicy;
 use GouveaTech\Logging\Handler\FilterHandler;
 use GouveaTech\Logging\Handler\InMemoryHandler;
+use GouveaTech\Logging\Handler\StreamHandler;
 use GouveaTech\Logging\Level;
 use GouveaTech\Logging\LogManager;
 use GouveaTech\Logging\Logger;
@@ -256,7 +258,7 @@ final class LoggerTest extends TestCase
 
         $extra = $memory->records()[0]->extra;
         $this->assertSame('api', $extra['service']);
-        $this->assertSame('[REDACTED]', $extra['password']);
+        $this->assertSame('[REDACTED]', $extra['[REDACTED]']);
         $this->assertSame('token=[REDACTED]', $extra['note']);
     }
 
@@ -270,7 +272,7 @@ final class LoggerTest extends TestCase
 
         $this->assertSame('still delivered', $memory->records()[0]->message);
         $this->assertCount(1, $reporter->failures());
-        $this->assertStringContainsString('processor exploded', $reporter->failures()[0]->reason);
+        $this->assertSame('details omitted for confidentiality', $reporter->failures()[0]->reason);
     }
 
     public function testAFailingHandlerNeverStopsTheOtherHandlers(): void
@@ -285,7 +287,7 @@ final class LoggerTest extends TestCase
         $this->assertSame(1, $bad->attempts);
         $this->assertCount(1, $good->records());
         $this->assertCount(1, $reporter->failures());
-        $this->assertSame('handler exploded', $reporter->failures()[0]->reason);
+        $this->assertSame('details omitted for confidentiality', $reporter->failures()[0]->reason);
         $this->assertStringContainsString(ThrowingHandler::class, $reporter->failures()[0]->component);
     }
 
@@ -299,7 +301,7 @@ final class LoggerTest extends TestCase
             $this->fail('expected a LoggingException');
         } catch (LoggingException $exception) {
             $this->assertCount(1, $exception->failures);
-            $this->assertStringContainsString('handler exploded', $exception->getMessage());
+            $this->assertStringContainsString('details omitted for confidentiality', $exception->getMessage());
         }
         $this->assertCount(1, $good->records(), 'the healthy handler still received the record');
     }
@@ -315,6 +317,50 @@ final class LoggerTest extends TestCase
         $this->assertStringNotContainsString('hunter2', $reason);
         $this->assertStringNotContainsString("\n", $reason);
         $this->assertStringNotContainsString('record-secret', $reason);
+        $this->assertSame('details omitted for confidentiality', $reason);
+    }
+
+    public function testProcessorAndFormatterFailureMessagesCannotReachReportsOrThrowPolicy(): void
+    {
+        $secret = 'failure-canary-processor-4c2a';
+        $reporter = new CollectingFailureReporter();
+        $memory = new InMemoryHandler();
+        $processor = new CallbackProcessor(static function (LogRecord $record) use ($secret): LogRecord {
+            throw new RuntimeException($secret);
+        });
+        $logger = new Logger('app', [$memory], [$processor], reporter: $reporter);
+        $logger->error('request failed', ['api_key' => $secret]);
+
+        $failure = $reporter->failures()[0];
+        $this->assertStringNotContainsString($secret, $failure->describe());
+        $this->assertSame('details omitted for confidentiality', $failure->reason);
+
+        $stream = fopen('php://memory', 'w+');
+        $this->assertIsResource($stream);
+        $formatter = new class ($secret) implements FormatterInterface {
+            public function __construct(private readonly string $secret)
+            {
+            }
+
+            public function format(LogRecord $record): string
+            {
+                throw new RuntimeException($this->secret);
+            }
+        };
+        $throwing = new Logger(
+            'app',
+            [new StreamHandler($stream, formatter: $formatter)],
+            failurePolicy: FailurePolicy::Throw,
+        );
+        try {
+            $throwing->error('formatted failure');
+            $this->fail('expected a LoggingException');
+        } catch (LoggingException $exception) {
+            $this->assertStringNotContainsString($secret, $exception->getMessage());
+            $this->assertSame('details omitted for confidentiality', $exception->failures[0]->reason);
+        } finally {
+            fclose($stream);
+        }
     }
 
     public function testAHandlerWhoseLevelCheckFailsIsReported(): void
@@ -367,7 +413,7 @@ final class LoggerTest extends TestCase
 
         $logger->close();
 
-        $this->assertSame('close failed', $reporter->failures()[0]->reason);
+        $this->assertSame('details omitted for confidentiality', $reporter->failures()[0]->reason);
     }
 
     public function testFilterHandlerBandsAndPredicate(): void

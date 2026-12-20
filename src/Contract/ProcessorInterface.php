@@ -7,8 +7,10 @@ namespace GouveaTech\Logging\Contract;
 use GouveaTech\Logging\LogRecord;
 
 /**
- * Enriches a record before redaction. Processors run before the redactor, so whatever they add is redacted
- * too, and they must be free of shared mutable state so concurrent requests cannot see each other's data.
+ * Enriches or transforms message, context and extra before redaction. The logger preserves the original channel,
+ * severity and timestamp returned from its own clock, then reapplies trusted scope fields. Processors run before
+ * redaction, so whatever they add is redacted too, and they must be free of shared mutable state so concurrent
+ * requests cannot see each other's data.
  */
 interface ProcessorInterface
 {

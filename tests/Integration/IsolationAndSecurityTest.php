@@ -5,14 +5,19 @@ declare(strict_types=1);
 namespace GouveaTech\Logging\Tests\Integration;
 
 use Fiber;
+use GouveaTech\Logging\Clock\FixedClock;
 use GouveaTech\Logging\Correlation\CorrelationId;
+use GouveaTech\Logging\Handler\FilterHandler;
 use GouveaTech\Logging\Formatter\JsonFormatter;
 use GouveaTech\Logging\Formatter\TextFormatter;
 use GouveaTech\Logging\Handler\FileHandler;
 use GouveaTech\Logging\Handler\InMemoryHandler;
 use GouveaTech\Logging\Handler\LogDirectory;
 use GouveaTech\Logging\Handler\StreamHandler;
+use GouveaTech\Logging\Level;
+use GouveaTech\Logging\LogRecord;
 use GouveaTech\Logging\Logger;
+use GouveaTech\Logging\Processor\CallbackProcessor;
 use GouveaTech\Logging\Redaction\Redactor;
 use GouveaTech\Logging\Tests\Support\Reads;
 use GouveaTech\Logging\Tests\Support\SecretAddingProcessor;
@@ -117,6 +122,33 @@ final class IsolationAndSecurityTest extends TestCase
         $this->assertSame('globex', $record->context['tenant_id'], 'caller data stays in context and cannot reach extra');
     }
 
+    public function testProcessorCannotReplaceLoggerIdentityOrTrustedScope(): void
+    {
+        $memory = new InMemoryHandler();
+        $filtered = new FilterHandler($memory, Level::Error);
+        $processor = new CallbackProcessor(static fn (LogRecord $record): LogRecord => new LogRecord(
+            $record->datetime->modify('-1 day'),
+            'spoofed-channel',
+            Level::Debug,
+            $record->message,
+            $record->context,
+            ['tenant_id' => 'globex', 'correlation_id' => 'spoofed-request'],
+        ));
+        $logger = (new Logger('audit', [$filtered], [$processor], clock: new FixedClock('2026-12-20T12:00:00+00:00')))
+            ->withTenant('acme')
+            ->withCorrelationId('request-0000001');
+
+        $logger->error('audit event');
+
+        $this->assertCount(1, $memory->records(), 'the processor cannot downgrade a selected error below the handler filter');
+        $record = $memory->records()[0];
+        $this->assertSame('audit', $record->channel);
+        $this->assertSame(Level::Error, $record->level);
+        $this->assertSame('2026-12-20T12:00:00.000000+00:00', $record->datetime->format('Y-m-d\TH:i:s.uP'));
+        $this->assertSame('acme', $record->extra['tenant_id']);
+        $this->assertSame('request-0000001', $record->extra['correlation_id']);
+    }
+
     /** @return iterable<string, array{string}> */
     public static function badIdentifiers(): iterable
     {
@@ -169,8 +201,9 @@ final class IsolationAndSecurityTest extends TestCase
         $secrets = ['S3CR3T-PASSWORD', 'S3CR3T-TOKEN-VALUE', 'S3CR3T-APIKEY', 'S3CR3T-COOKIE', 'S3CR3T-BEARER-VALUE', 'S3CR3T-URLPW', 'S3CR3T-EXC', 'from-processor'];
         $logger->error('Request failed password=S3CR3T-PASSWORD, header Authorization: Bearer S3CR3T-BEARER-VALUE, db mysql://app:S3CR3T-URLPW@db/x', [
             'token' => 'S3CR3T-TOKEN-VALUE',
+            'api_key' => 'S3CR3T-EXC',
             'http' => ['headers' => ['X-Api-Key' => 'S3CR3T-APIKEY', 'Cookie' => 'sid=S3CR3T-COOKIE'], 'ok' => 'visible'],
-            'exception' => new RuntimeException('connect failed secret=S3CR3T-EXC'),
+            'exception' => new RuntimeException('connect failed with S3CR3T-EXC'),
             'tuple' => [[['deep' => ['password' => 'S3CR3T-PASSWORD']]]],
         ]);
         $logger->close();
@@ -239,7 +272,7 @@ final class IsolationAndSecurityTest extends TestCase
 
         $record = $memory->records()[0];
         $this->assertSame('mail [REDACTED]', $record->message);
-        $this->assertSame(['customer_ref' => '[REDACTED]', 'cpf' => '[REDACTED]'], $record->context);
+        $this->assertSame(['[REDACTED]' => '[REDACTED]'], $record->context);
     }
 
     public function testRedactedBoundContextAndScopeAreRedactedToo(): void
@@ -250,8 +283,8 @@ final class IsolationAndSecurityTest extends TestCase
         $logger->info('x');
 
         $record = $memory->records()[0];
-        $this->assertSame('[REDACTED]', $record->context['api_key']);
-        $this->assertSame('[REDACTED]', $record->extra['password']);
+        $this->assertSame('[REDACTED]', $record->context['[REDACTED]']);
+        $this->assertSame('[REDACTED]', $record->extra['[REDACTED]']);
     }
 
     public function testScopeFieldsMustBeNamedScalars(): void

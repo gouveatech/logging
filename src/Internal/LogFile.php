@@ -82,8 +82,7 @@ final class LogFile
         if (is_link($this->path)) {
             throw new RuntimeException('The log file is a symbolic link; refusing to write through it.');
         }
-        $existed = is_file($this->path);
-        $handle = @fopen($this->path, 'a+b');
+        $handle = $this->openWithPrivateUmask($this->path, 'a+b');
         if ($handle === false) {
             throw new RuntimeException('Unable to open the log file.');
         }
@@ -99,16 +98,31 @@ final class LogFile
             throw new RuntimeException('The opened log file is not the expected regular file.');
         }
 
-        if (!$existed && PHP_OS_FAMILY !== 'Windows') {
+        if (PHP_OS_FAMILY !== 'Windows') {
             $changed = @chmod($this->path, $this->fileMode);
-            clearstatcache(true, $this->path); // older PHP versions keep the lstat() result above cached
             if (!$changed) {
                 fclose($handle);
                 throw new RuntimeException('Unable to set the log file permissions.');
             }
+            clearstatcache(true, $this->path); // older PHP versions keep the lstat() result above cached
         }
 
         return $this->handle = $handle;
+    }
+
+    /** @return resource|false */
+    private function openWithPrivateUmask(string $path, string $mode)
+    {
+        if (PHP_OS_FAMILY === 'Windows') {
+            return @fopen($path, $mode);
+        }
+
+        $previousUmask = umask(0777);
+        try {
+            return @fopen($path, $mode);
+        } finally {
+            umask($previousUmask);
+        }
     }
 
     /** @param resource $handle held under LOCK_EX */
@@ -131,7 +145,7 @@ final class LogFile
         }
 
         $target = $this->path . '.1';
-        $copy = @fopen($target, 'xb');
+        $copy = $this->openWithPrivateUmask($target, 'xb');
         if ($copy === false) {
             throw new RuntimeException('Unable to create the rotated log file.');
         }
@@ -143,7 +157,10 @@ final class LogFile
             fclose($copy);
         }
         if (PHP_OS_FAMILY !== 'Windows') {
-            @chmod($target, $this->fileMode);
+            if (!@chmod($target, $this->fileMode)) {
+                @unlink($target);
+                throw new RuntimeException('Unable to set rotated log file permissions.');
+            }
         }
         if (!ftruncate($handle, 0)) {
             throw new RuntimeException('Unable to truncate the log file after rotation.');

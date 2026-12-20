@@ -124,6 +124,24 @@ final class FormatterTest extends TestCase
         $this->assertIsArray(json_decode($line, true));
     }
 
+    public function testJsonAndTextEscapeBidiControlsInMessageAndStructuredFields(): void
+    {
+        $bidi = "\u{202E}\u{2066}\u{2069}\u{2028}";
+        $record = $this->record('before' . $bidi . 'after', ['header' => 'value' . $bidi], ['note' => 'extra' . $bidi]);
+
+        $json = (new JsonFormatter())->format($record);
+        $text = (new TextFormatter())->format($record);
+        foreach (["\u{202E}", "\u{2066}", "\u{2069}", "\u{2028}"] as $control) {
+            $this->assertStringNotContainsString($control, $json);
+            $this->assertStringNotContainsString($control, $text);
+        }
+        $this->assertStringContainsString('\\u202e', strtolower($json));
+        $decoded = json_decode($json, true, 512, JSON_THROW_ON_ERROR);
+        $this->assertSame($record->message, $this->at($decoded, 'message'));
+        $this->assertSame($record->context, $this->at($decoded, 'context'));
+        $this->assertSame($record->extra, $this->at($decoded, 'extra'));
+    }
+
     public function testJsonNeverLosesTheRecordWhenEncodingFails(): void
     {
         $deep = ['v' => 'x'];

@@ -108,7 +108,7 @@ final class Logger extends AbstractLogger
                     $active[] = $handler;
                 }
             } catch (Throwable $error) {
-                $failures[] = FailureFactory::from(get_debug_type($handler), $error, $this->redactor);
+                $failures[] = FailureFactory::from(get_debug_type($handler), $error);
             }
         }
 
@@ -122,7 +122,7 @@ final class Logger extends AbstractLogger
                 try {
                     $handler->handle($record);
                 } catch (Throwable $error) {
-                    $failures[] = FailureFactory::from(get_debug_type($handler), $error, $this->redactor);
+                    $failures[] = FailureFactory::from(get_debug_type($handler), $error);
                 }
             }
         }
@@ -211,7 +211,7 @@ final class Logger extends AbstractLogger
             try {
                 $handler->close();
             } catch (Throwable $error) {
-                $failures[] = FailureFactory::from(get_debug_type($handler), $error, $this->redactor);
+                $failures[] = FailureFactory::from(get_debug_type($handler), $error);
             }
         }
         if ($failures !== []) {
@@ -228,9 +228,10 @@ final class Logger extends AbstractLogger
         try {
             $context = array_replace($this->context, $context);
             $text = $this->redactor->interpolate((string) $message, $context);
-            $record = new LogRecord($this->clock->now(), $this->channel, $level, $text, $context);
+            $identity = new LogRecord($this->clock->now(), $this->channel, $level, $text, $context);
+            $record = $identity;
         } catch (Throwable $error) {
-            $failures[] = FailureFactory::from('logger', $error, $this->redactor);
+            $failures[] = FailureFactory::from('logger', $error);
 
             return null;
         }
@@ -239,22 +240,28 @@ final class Logger extends AbstractLogger
             try {
                 $record = $processor->process($record);
             } catch (Throwable $error) {
-                $failures[] = FailureFactory::from(get_debug_type($processor), $error, $this->redactor);
+                $failures[] = FailureFactory::from(get_debug_type($processor), $error);
             }
         }
 
         try {
+            $redacted = $this->redactor->redactRecord(
+                $record->message,
+                $record->context,
+                array_replace($record->extra, $this->scope),
+            );
+
             return new LogRecord(
-                $record->datetime,
-                $record->channel,
-                $record->level,
-                $this->redactor->redactMessage($record->message),
-                $this->redactor->redactArray($record->context),
-                $this->redactor->redactArray(array_replace($record->extra, $this->scope)),
+                $identity->datetime,
+                $identity->channel,
+                $identity->level,
+                $redacted['message'],
+                $redacted['context'],
+                $redacted['extra'],
             );
         } catch (Throwable $error) {
             // Fail closed: a record that could not be redacted is not delivered anywhere.
-            $failures[] = FailureFactory::from('redactor', $error, $this->redactor);
+            $failures[] = FailureFactory::from('redactor', $error);
 
             return null;
         }

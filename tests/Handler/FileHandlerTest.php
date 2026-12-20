@@ -63,9 +63,17 @@ final class FileHandlerTest extends TestCase
         if (PHP_OS_FAMILY === 'Windows') {
             $this->markTestSkipped('POSIX permission bits do not apply on Windows.');
         }
-        $handler = new FileHandler(LogDirectory::at($this->tmp), 'perm.log');
-        $handler->handle(new LogRecord(new DateTimeImmutable(), 'a', Level::Info, 'x'));
-        $handler->close();
+        $previousUmask = umask(0);
+        try {
+            $handler = new FileHandler(LogDirectory::at($this->tmp), 'perm.log');
+            $handler->handle(new LogRecord(new DateTimeImmutable(), 'a', Level::Info, 'x'));
+            $handler->close();
+            $restoredUmask = umask();
+            umask($restoredUmask);
+            $this->assertSame(0, $restoredUmask, 'the handler restores the process umask');
+        } finally {
+            umask($previousUmask);
+        }
 
         clearstatcache(true);
         $this->assertSame('0640', substr(sprintf('%o', fileperms($this->tmp . '/perm.log')), -4));
@@ -152,7 +160,7 @@ final class FileHandlerTest extends TestCase
 
         $this->assertSame("precious\n", file_get_contents($target));
         $this->assertCount(1, $reporter->failures());
-        $this->assertStringContainsString('symbolic link', $reporter->failures()[0]->reason);
+        $this->assertSame('details omitted for confidentiality', $reporter->failures()[0]->reason);
     }
 
     public function testADanglingSymlinkIsNotFollowedToCreateItsTarget(): void
@@ -207,7 +215,7 @@ final class FileHandlerTest extends TestCase
 
         $this->assertSame([], glob($elsewhere . '/*') ?: []);
         $this->assertCount(1, $reporter->failures());
-        $this->assertStringContainsString('directory was replaced', $reporter->failures()[0]->reason);
+        $this->assertSame('details omitted for confidentiality', $reporter->failures()[0]->reason);
         unlink($real);
     }
 
@@ -293,6 +301,12 @@ final class FileHandlerTest extends TestCase
         $this->assertFileExists($base . '.2');
         $this->assertFileExists($base . '.3');
         $this->assertFileDoesNotExist($base . '.4');
+        if (PHP_OS_FAMILY !== 'Windows') {
+            clearstatcache(true);
+            foreach ([$base, $base . '.1', $base . '.2', $base . '.3'] as $path) {
+                $this->assertSame('0640', substr(sprintf('%o', fileperms($path)), -4), 'rotated files keep the configured private mode');
+            }
+        }
 
         $seen = [];
         foreach ([$base . '.3', $base . '.2', $base . '.1', $base] as $file) {

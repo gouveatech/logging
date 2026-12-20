@@ -37,14 +37,14 @@ $requestLogger = $logger->withTenant('acme')->withCorrelationId($correlationId)-
 | Area | Behavior |
 |---|---|
 | PSR-3 | `Logger` implements `Psr\Log\LoggerInterface`; all eight levels; `{placeholder}` interpolation; `exception` context key; unknown level throws `Psr\Log\InvalidArgumentException`. |
-| Redaction | Keys such as `password`, `token`, `api_key`, `authorization`, `cookie`, `secret`, `credentials` are replaced whole at any depth. Free text is scanned for bearer tokens, JWTs, URL credentials, `key=value` pairs, header lines, private-key blocks and well-known token formats. Add keys, patterns and an opt-in personal-data preset (e-mail, CPF, CNPJ, Luhn-checked cards). |
+| Redaction | Entries under keys such as `password`, `token`, `api_key`, `authorization`, `cookie`, `secret`, `credentials` are collapsed to a generic redacted key at any depth, so untrusted key names cannot carry secrets to a handler. Exact scalar values from sensitive entries are scrubbed from message, context, extra and exception text. Free text is also scanned for bearer tokens, JWTs, URL credentials, `key=value` pairs, header lines, private-key blocks and well-known token formats. Add keys, patterns and an opt-in personal-data preset (e-mail, CPF, CNPJ, Luhn-checked cards). |
 | Injection safety | Text output escapes CR, LF, control characters, line separators and bidi overrides; JSON output is one object per line; a formatter producing more than one line is refused. |
 | Bounded work | Depth, items per array, total nodes, string length and message length are capped; invalid UTF-8 is repaired; recursion terminates. |
 | Handlers | `FileHandler`, `RotatingFileHandler` (size, count, age), `DailyFileHandler` (UTC day, retention days/count), `StderrHandler`, `StreamHandler`, `InMemoryHandler` (tests), `FilterHandler` (level band, predicate). |
 | Files | Only validated file names inside a canonical `LogDirectory`; symlinks refused; `flock` around every write and rotation; new files `0640` on POSIX. |
 | Channels | `LogManager` is an immutable map of independent loggers (`app`, `audit`, `security`...) with their own handlers and levels. |
 | Scope | `withTenant()`, `withCorrelationId()`, `withScope()` stamp fields into `extra` that call context and processors cannot override. `CorrelationMiddleware` (PSR-15, optional) validates inbound `X-Request-Id`. |
-| Failures | A failing handler never stops the others and is never silent: `FailurePolicy::Report` (default, to stderr) or `FailurePolicy::Throw` after all handlers ran. Records that cannot be redacted are not delivered. |
+| Failures | A failing handler never stops the others and is never silent: `FailurePolicy::Report` (default, to stderr) or `FailurePolicy::Throw` after all handlers ran. Reports contain the component and exception classes, with exception text omitted because it can contain record data. Records that cannot be redacted are not delivered. |
 | Testing | `FixedClock`, `InMemoryHandler`, `CollectingFailureReporter`. |
 | Core | `LoggingServiceProvider` (optional) registers `LogManager` and `Psr\Log\LoggerInterface`. |
 

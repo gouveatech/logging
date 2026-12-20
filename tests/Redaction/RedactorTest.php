@@ -47,8 +47,19 @@ final class RedactorTest extends TestCase
     {
         $redactor = Redactor::default();
         foreach (['hunter2', 12345, ['nested' => 'hunter2'], new ArrayObject(['p' => 'hunter2']), true, null] as $value) {
-            $this->assertSame([$key => '[REDACTED]'], $redactor->redactArray([$key => $value]));
+            $this->assertSame(['[REDACTED]' => '[REDACTED]'], $redactor->redactArray([$key => $value]));
         }
+    }
+
+    public function testSecretEmbeddedInAnUntrustedSensitiveKeyNameDoesNotReachOutput(): void
+    {
+        $secret = 'sensitive-key-canary-a8c1';
+        $redactor = Redactor::default();
+        $result = $redactor->redactArray(['api_key_' . $secret => 'value']);
+
+        $this->assertStringNotContainsString($secret, (string) json_encode($result));
+        $this->assertSame(['[REDACTED]' => '[REDACTED]'], $result);
+        $this->assertStringNotContainsString($secret, serialize($redactor), 'the long-lived classification memo stores only a key fingerprint');
     }
 
     public function testInnocentKeysAreKept(): void
@@ -61,7 +72,7 @@ final class RedactorTest extends TestCase
         $this->assertSame('us', $result['keyboard']);
         $this->assertSame('x', $result['passenger']);
         // "tokenizer" contains "token": over-redaction is the deliberate, safe direction.
-        $this->assertSame('[REDACTED]', $result['tokenizer']);
+        $this->assertSame('[REDACTED]', $result['[REDACTED]']);
     }
 
     public function testNestedSensitiveKeysAreRedactedAtAnyDepth(): void
@@ -70,9 +81,9 @@ final class RedactorTest extends TestCase
             'request' => ['headers' => ['Authorization' => 'Bearer abc', 'Accept' => 'json'], 'body' => ['user' => ['password' => 'x']]],
         ]);
 
-        $this->assertSame('[REDACTED]', $this->at($result, 'request', 'headers', 'Authorization'));
+        $this->assertSame('[REDACTED]', $this->at($result, 'request', 'headers', '[REDACTED]'));
         $this->assertSame('json', $this->at($result, 'request', 'headers', 'Accept'));
-        $this->assertSame('[REDACTED]', $this->at($result, 'request', 'body', 'user', 'password'));
+        $this->assertSame('[REDACTED]', $this->at($result, 'request', 'body', 'user', '[REDACTED]'));
     }
 
     public function testAllowedKeysAndCustomKeys(): void
@@ -81,8 +92,7 @@ final class RedactorTest extends TestCase
         $result = $redactor->redactArray(['token_count' => 5, 'nationalId' => '123', 'National-ID' => '456']);
 
         $this->assertSame(5, $result['token_count']);
-        $this->assertSame('[REDACTED]', $result['nationalId']);
-        $this->assertSame('[REDACTED]', $result['National-ID']);
+        $this->assertSame('[REDACTED]', $result['[REDACTED]']);
     }
 
     public function testAnEmptySensitiveKeyIsRejected(): void
@@ -162,8 +172,8 @@ final class RedactorTest extends TestCase
         $this->assertStringNotContainsString('11.222.333/0001-81', $result);
         $this->assertStringNotContainsString('4111 1111 1111 1111', $result);
         $this->assertStringContainsString('order 1234567890123', $result, 'a number failing the Luhn check is not a card');
-        $this->assertSame('[REDACTED]', $personal->redactArray(['email' => 'a@b.co'])['email']);
-        $this->assertSame('[REDACTED]', $personal->redactArray(['name' => 'Ana'])['name']);
+        $this->assertSame('[REDACTED]', $personal->redactArray(['email' => 'a@b.co'])['[REDACTED]']);
+        $this->assertSame('[REDACTED]', $personal->redactArray(['name' => 'Ana'])['[REDACTED]']);
         $this->assertSame('Ana', Redactor::default()->redactArray(['name' => 'Ana'])['name']);
     }
 
@@ -189,7 +199,7 @@ final class RedactorTest extends TestCase
 
         $result = Redactor::default()->redactArray($a);
 
-        $this->assertSame('loop', $result['name']);
+        $this->assertSame(Redactor::REPLACEMENT, $result['name'], 'incompletely inspected cyclic data fails closed');
         $this->assertIsArray($result['self']);
         $this->assertLessThan(20000, strlen((string) json_encode($result)));
     }
@@ -343,6 +353,47 @@ final class RedactorTest extends TestCase
         $this->assertSame(7, $this->at($result, 'exception', 'code'));
         $this->assertSame('db down token=[REDACTED]', $this->at($result, 'exception', 'previous', 'message'));
         $this->assertArrayNotHasKey('trace', $this->atArray($result, 'exception'));
+    }
+
+    public function testSensitiveContextValuesAreRemovedFromNestedExceptionAndMessageText(): void
+    {
+        $secret = 'literal-secret-from-context-74b2';
+        $result = Redactor::default()->redactRecord(
+            'connection failed with ' . $secret,
+            [
+                'request' => ['api_key' => $secret],
+                'exception' => new RuntimeException('upstream rejected ' . $secret),
+            ],
+            ['credential' => ['backup' => $secret]],
+        );
+        $encoded = json_encode($result);
+
+        $this->assertIsString($encoded);
+        $this->assertStringNotContainsString($secret, $encoded);
+        $this->assertIsArray($result['context']['request']);
+        $this->assertIsArray($result['context']['exception']);
+        $this->assertSame('[REDACTED]', $result['context']['request']['[REDACTED]']);
+        $this->assertSame('upstream rejected [REDACTED]', $result['context']['exception']['message']);
+        $this->assertSame('[REDACTED]', $result['extra']['[REDACTED]']);
+    }
+
+    public function testOpaqueSensitiveObjectsFailClosedWithoutInvokingStringable(): void
+    {
+        $secret = new class implements Stringable {
+            public int $calls = 0;
+
+            public function __toString(): string
+            {
+                ++$this->calls;
+
+                return 'opaque-secret-value';
+            }
+        };
+        $result = Redactor::default()->redactRecord('safe-looking message', ['api_key' => $secret], []);
+
+        $this->assertSame(0, $secret->calls);
+        $this->assertSame(Redactor::REPLACEMENT, $result['message']);
+        $this->assertSame(Redactor::REPLACEMENT, $result['context']['[REDACTED]']);
     }
 
     public function testExceptionTracesAreOptInAndNeverContainArguments(): void

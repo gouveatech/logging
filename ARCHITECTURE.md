@@ -15,13 +15,15 @@ Logger::log($level, $message, $context)
   3. merge bound context, interpolate       Redactor::interpolate(): sensitive placeholders never expand
   4. clock->now(), new LogRecord
   5. processors (in order)                  a failing processor is reported; the record continues without it
-  6. scope fields                           tenant_id / correlation_id replace anything processors put in extra
-  7. redact message, context, extra         failure here = record is NOT delivered (fail closed)
+  6. logger identity and scope              channel / level / timestamp stay logger-owned; tenant and correlation replace processor values
+  7. redact message, context, extra         sensitive literal values are scrubbed across the whole record
+                                            an incomplete or opaque sensitive-value scan hides text fields
+                                            failure here = record is NOT delivered (fail closed)
   8. each interested handler->handle()      independent: one failure never blocks the others
   9. failures -> FailurePolicy              Report (reporter) or Throw (LoggingException) after step 8
 ```
 
-Redaction is step 7, after every component that can add data and before any destination, so every handler (including custom ones) only ever receives redacted records.
+Redaction is step 7, after every component that can add data and before any destination, so every handler (including custom ones) only ever receives redacted records. Sensitive field names and values are both replaced; exact scalar values under sensitive keys are also scrubbed if copied into another field of the same record.
 
 ## Components
 
@@ -42,7 +44,7 @@ Redaction is step 7, after every component that can add data and before any dest
 
 - `Logger`, `LogManager`, `Redactor`, formatters and `LogRecord` are immutable. There are no static properties and no globals.
 - Derived loggers (`with*`) share handler instances, so file handles are shared while scope fields are not. The scope of one request lives only in the copy that request created.
-- A `Redactor` keeps one internal memo (key classification, at most 512 entries, reset when key rules change). It is a pure cache: it never changes results and holds no request data.
+- A `Redactor` keeps one internal memo (key classification by SHA-256 fingerprint, at most 512 entries, reset when key rules change). It is a pure cache: it never changes results or retains raw request key names.
 - Handlers own their mutable state (an open file, a buffer). No handler method suspends a Fiber, so a handler call is atomic with respect to other Fibers of the same thread. Across processes, `flock(LOCK_EX)` makes each write and each rotation atomic.
 - Long-running workers: build one base logger at boot; derive one copy per job; call `close()` at shutdown. A closed file handler reopens lazily on the next record.
 
@@ -59,7 +61,7 @@ Rotation is copy-then-truncate under the same lock: generations shift with `rena
 
 ## Failure model
 
-Logging must not take the application down, and must not hide that it is broken. Every failing component yields a `HandlerFailure` carrying the component class, the exception class and a redacted, control-character-free reason (never record data). `FailurePolicy::Report` hands them to a reporter (default: one line per failure on stderr) and continues; `FailurePolicy::Throw` throws `LoggingException` after every handler was tried. The reporter itself can never throw out of the logger.
+Logging must not take the application down, and must not hide that it is broken. Every failing component yields a `HandlerFailure` carrying the component class and exception class. Exception messages are never copied into failures: arbitrary processor, formatter and handler messages can contain record data that pattern redaction cannot prove safe. A fixed generic reason is used instead. `FailurePolicy::Report` hands failures to a reporter (default: one line per failure on stderr) and continues; `FailurePolicy::Throw` throws `LoggingException` after every handler was tried. The reporter itself can never throw out of the logger.
 
 ## Performance notes
 
