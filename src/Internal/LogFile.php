@@ -91,12 +91,13 @@ final class LogFile
         }
         // Exclusive creation lets us apply the configured mode in the kernel at creation time. Existing files are
         // opened without chmod: changing permissions by pathname on every open races with concurrent rotation.
-        $handle = PHP_OS_FAMILY === 'Windows'
-            ? @fopen($this->path, 'a+b')
-            : $this->openWithPrivateUmask($this->path, 'x+b');
-        if ($handle === false && PHP_OS_FAMILY !== 'Windows') {
-            $handle = @fopen($this->path, 'a+b');
+        if (PHP_OS_FAMILY !== 'Windows') {
+            $created = $this->openWithPrivateUmask($this->path, 'x+b');
+            if ($created !== false) {
+                fclose($created);
+            }
         }
+        $handle = @fopen($this->path, 'a+b');
         if ($handle === false) {
             throw new RuntimeException('Unable to open the log file.');
         }
