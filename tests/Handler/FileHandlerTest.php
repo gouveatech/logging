@@ -79,6 +79,16 @@ final class FileHandlerTest extends TestCase
         $this->assertSame('0640', substr(sprintf('%o', fileperms($this->tmp . '/perm.log')), -4));
     }
 
+    public function testPosixFileModeRejectsUnreadableOrExecutableLogModes(): void
+    {
+        if (PHP_OS_FAMILY === 'Windows') {
+            $this->markTestSkipped('POSIX permission bits do not apply on Windows.');
+        }
+
+        $this->expectException(InvalidArgumentException::class);
+        new FileHandler(LogDirectory::at($this->tmp), 'invalid-mode.log', fileMode: 0740);
+    }
+
     public function testNewDirectoriesAreCreatedWithTheRequestedMode(): void
     {
         $directory = LogDirectory::at($this->tmp . DIRECTORY_SEPARATOR . 'a' . DIRECTORY_SEPARATOR . 'b', create: true, mode: 0750);

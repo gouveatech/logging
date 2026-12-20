@@ -21,7 +21,7 @@ Trust: application code and its configuration are trusted. Anything arriving fro
 | Path traversal | Handlers accept file names only; directory absolute, no `..`, canonicalised once | `FileHandlerTest` |
 | Symlink escape | Link at the file refused before and after open; directory re-verified at open; rotated generations use exclusive-create | `FileHandlerTest` (POSIX cases run on Ubuntu CI) |
 | Torn or interleaved lines, lost lines in rotation | `flock` per write and rotation; partial writes retried; copy size verified before truncation | multi-process tests |
-| World-readable logs | New files `0640`, directories created `0750` (POSIX) | `FileHandlerTest` |
+| World-readable logs | New and rotated files are created directly with the configured non-executable mode (`0640` by default), so no broader mode is ever created | `FileHandlerTest::testNewFilesGetRestrictivePermissionsOnPosix`, rotation mode assertions |
 | Disk full, unwritable target, broken handler | Reported per `FailurePolicy`; other handlers still receive the record | `LoggerTest`, `FileHandlerTest` |
 | Cross-request leakage | Immutable loggers, no static state; scope lives in the request's copy | Fiber and worker tests |
 
@@ -30,7 +30,7 @@ Trust: application code and its configuration are trusted. Anything arriving fro
 - **Free text is best effort for values not present under sensitive context keys.** A secret in a message with no matching pattern or keyed copy cannot be identified reliably. Put secrets in context under a sensitive key. A value such as `password=my secret phrase` in text is cut at the first whitespace unless quoted.
 - **Key matching is by normalised name.** Keys are lower-cased and stripped of everything but ASCII letters and digits before matching. `tokenizer` is redacted on purpose (it contains `token`); use `withAllowedKeys()` to exempt a harmless key. Names in other scripts need `withSensitiveKeys()`.
 - **Personal data** is protected only for configured keys and the opt-in patterns (e-mail, CPF, CNPJ, Luhn cards). Names and addresses in free text are not detected.
-- **Log directory permissions are the operator's job.** If an attacker can write to the directory, pathname-based PHP file operations cannot eliminate all directory-replacement races between validation and open. Keep the directory owned by the application user and non-writable by untrusted users. New and rotated files are created under a temporary restrictive umask before their configured mode is applied.
+- **Log directory permissions are the operator's job.** If an attacker can write to the directory, pathname-based PHP file operations cannot eliminate all directory-replacement races between validation and open. Keep the directory owned by the application user and non-writable by untrusted users. POSIX file modes must include owner read/write and omit execute bits; mode bits beyond `0666` are rejected.
 - **Exceptions carry file paths and (with traces enabled) call paths.** Do not enable traces in logs that leave your trust boundary.
 - **`Stringable` objects are rendered** through `__toString()` (guarded, truncated, redacted) because PSR-3 interpolation requires it; a `__toString()` with side effects will run.
 - **Rotation is copy-truncate.** A file tailer sees truncation; a reader can observe a line moving between `name` and `name.1`, never a torn line.

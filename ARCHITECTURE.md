@@ -54,7 +54,7 @@ Redaction is step 7, after every component that can add data and before any dest
 
 1. checks the directory still resolves to the canonical path, and that the target is not a symlink;
 2. opens `a+b`, then compares `fstat()` of the handle with `lstat()` of the path (refusing links and swapped files on POSIX);
-3. creates new files with mode `0640` (configurable, POSIX only);
+3. creates new and rotated files directly at the configured non-executable POSIX mode (`0640` by default);
 4. locks, rotates if needed, writes the whole line (retrying partial writes) and unlocks.
 
 Rotation is copy-then-truncate under the same lock: generations shift with `rename`, the file is copied into `name.1` created with exclusive-create (never following a link), the copy size is verified, and only then is the live file truncated. It works while other processes hold the file open and on Windows, where an open file cannot be renamed. A tailer sees a truncation rather than a rename.

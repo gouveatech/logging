@@ -76,7 +76,7 @@ All built-in handlers accept `Level $level` (minimum) and `?FormatterInterface $
 | Class | Notes |
 |---|---|
 | `LogDirectory::at(string $path, bool $create = false, int $mode = 0750)` | Absolute path, no `..`, writable; canonicalised. `->file($name)` validates a name. |
-| `FileHandler(LogDirectory, string $fileName, ..., int $fileMode = 0640)` | Locked append. |
+| `FileHandler(LogDirectory, string $fileName, ..., int $fileMode = 0640)` | Locked append. On POSIX, mode must be `0600`–`0666` without execute bits; new and rotated files are created at that mode. Windows ignores mode bits. |
 | `RotatingFileHandler(LogDirectory, $fileName, int $maxBytes = 10485760, int $maxFiles = 5, ?int $maxAgeSeconds = null, ...)` | `maxBytes >= 1024`, `1 <= maxFiles <= 1000`. Generations `name.1`..`name.N`. |
 | `DailyFileHandler(LogDirectory, string $prefix, int $retentionDays = 14, ?int $maxFiles = null, ...)` | `prefix-YYYY-MM-DD.log` by the record's UTC date; pruning only touches this prefix's exact names, when a new day starts. |
 | `StderrHandler` | Lazily opened `php://stderr`. |

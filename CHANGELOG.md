@@ -11,4 +11,4 @@ All notable changes to this package are documented here.
 - Add `LogManager` channels, `CorrelationId` and the optional PSR-15 `CorrelationMiddleware`.
 - Add optional Core `LoggingServiceProvider` and Multitenant `TenantLogger` bridge.
 - Add injectable clocks (`SystemClock`, `FixedClock`), synthetic examples, security-focused tests, benchmarks and PHP 8.1 to 8.5 CI on Ubuntu and Windows.
-- Harden failure reporting, record identity, sensitive field names and cross-field secret scrubbing; create and rotate files under a restrictive temporary umask.
+- Harden failure reporting, record identity, sensitive field names and cross-field secret scrubbing; create files at their configured private mode without a broader permission window.

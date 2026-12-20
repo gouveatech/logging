@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace GouveaTech\Logging\Internal;
 
 use RuntimeException;
+use InvalidArgumentException;
 
 /**
  * @internal An append-only log file with an exclusive lock around every write and optional size rotation.
@@ -30,6 +31,12 @@ final class LogFile
         private readonly int $maxFiles = 5,
         private readonly ?int $maxAgeSeconds = null,
     ) {
+        if (
+            PHP_OS_FAMILY !== 'Windows'
+            && ($fileMode < 0 || $fileMode > 0777 || ($fileMode & 0111) !== 0 || ($fileMode & 0600) !== 0600)
+        ) {
+            throw new InvalidArgumentException('POSIX log file modes must be between 0600 and 0666 without execute bits.');
+        }
     }
 
     public function path(): string
@@ -82,7 +89,14 @@ final class LogFile
         if (is_link($this->path)) {
             throw new RuntimeException('The log file is a symbolic link; refusing to write through it.');
         }
-        $handle = $this->openWithPrivateUmask($this->path, 'a+b');
+        // Exclusive creation lets us apply the configured mode in the kernel at creation time. Existing files are
+        // opened without chmod: changing permissions by pathname on every open races with concurrent rotation.
+        $handle = PHP_OS_FAMILY === 'Windows'
+            ? @fopen($this->path, 'a+b')
+            : $this->openWithPrivateUmask($this->path, 'x+b');
+        if ($handle === false && PHP_OS_FAMILY !== 'Windows') {
+            $handle = @fopen($this->path, 'a+b');
+        }
         if ($handle === false) {
             throw new RuntimeException('Unable to open the log file.');
         }
@@ -98,15 +112,6 @@ final class LogFile
             throw new RuntimeException('The opened log file is not the expected regular file.');
         }
 
-        if (PHP_OS_FAMILY !== 'Windows') {
-            $changed = @chmod($this->path, $this->fileMode);
-            if (!$changed) {
-                fclose($handle);
-                throw new RuntimeException('Unable to set the log file permissions.');
-            }
-            clearstatcache(true, $this->path); // older PHP versions keep the lstat() result above cached
-        }
-
         return $this->handle = $handle;
     }
 
@@ -117,7 +122,9 @@ final class LogFile
             return @fopen($path, $mode);
         }
 
-        $previousUmask = umask(0777);
+        // fopen creates regular files as 0666 & ~umask. Make that exactly the configured non-executable mode
+        // instead of briefly creating a broader file and tightening it later by pathname.
+        $previousUmask = umask(0666 & ~$this->fileMode);
         try {
             return @fopen($path, $mode);
         } finally {
@@ -155,12 +162,6 @@ final class LogFile
             }
         } finally {
             fclose($copy);
-        }
-        if (PHP_OS_FAMILY !== 'Windows') {
-            if (!@chmod($target, $this->fileMode)) {
-                @unlink($target);
-                throw new RuntimeException('Unable to set rotated log file permissions.');
-            }
         }
         if (!ftruncate($handle, 0)) {
             throw new RuntimeException('Unable to truncate the log file after rotation.');
