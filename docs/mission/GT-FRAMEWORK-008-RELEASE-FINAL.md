@@ -21,15 +21,19 @@
 
 Packagist: https://packagist.org/packages/gouveatech/logging lists `v0.1.0` with source and dist reference `3fecedcaaf962095b7042e314e22dc6288011f14`, equal to the tag. (The earlier 404 was resolved by the owner's registration.)
 
-An isolated temporary project ran `composer require gouveatech/logging:^0.1.0 gouveatech/core gouveatech/multitenant gouveatech/http` with no path, VCS, `dev-main` or alias. Installed: logging, core, http, multitenant all `v0.1.0` stable, plus `psr/log 3.0.2`, nyholm/psr7 1.8.3 and PSR interfaces; every package is a zip dist. `composer audit`: no advisories. `composer validate --strict` reports only that the throw-away consumer has no description. The functional script passed 15 of 15 checks:
+An isolated temporary project ran `composer require gouveatech/logging:^0.1.0 gouveatech/core gouveatech/multitenant gouveatech/http` with no path, VCS, `dev-main` or alias. Installed: logging, core, http, multitenant all `v0.1.0` stable, plus `psr/log 3.0.2`, nyholm/psr7 1.8.3 and PSR interfaces; every package is a zip dist. `composer audit`: no advisories. That first throw-away consumer had no project description, so `composer validate --strict` reported the consumer-manifest warning. A separate clean consumer with a description then installed `gouveatech/logging:^0.1.0` from Packagist using Composer 2.11.4: `composer validate --strict` passed, `composer audit --locked` found no advisories, the lock source/dist ref matched the tag, and the vendor autoloader loaded Logger and `Psr\Log\LoggerInterface`. The functional script passed 15 of 15 checks:
 
 PSR-3 interface and eight levels, unknown level rejected; secrets absent from message, context, nested context and cookie; text file (one line per record, token redacted), JSON file, rotation (current file plus 3 generations), daily file; a failing handler is reported without stopping the next handler and `FailurePolicy::Throw` raises `LoggingException`; tenant isolation on one base logger (`t1`, `t2`, none); Multitenant bridge (`text:acme`); correlation middleware (valid id propagated, too-short id replaced by a generated one); Core `LoggingServiceProvider` with two work units (`one`, `two`) and shutdown.
 
 Note: a CRLF request id cannot reach the middleware because the PSR-7 implementation rejects it first. No defect was found, so no code, tag or test changed.
 
-## Pending
+## Integrated public homologation
 
-The integrated Logging + Events + Core consumer and the consolidated inventory update are the other agent's tasks in this mission.
+The separate Capivara consumer installed `gouveatech/logging v0.1.0`, `gouveatech/events v0.1.0`, and `gouveatech/core v0.1.0` exclusively from stable Packagist ZIP distributions. The `source` and `dist` refs for each matched its published tag. `composer validate --strict` passed and `composer audit --locked` found no advisories.
+
+The combined integration passed: Core resolved separate scoped event listeners for `tenant-a` and `tenant-b`; Events preserved event identity and resolved the active scoped listener; each listener wrote through the Core-registered PSR-3 logger with the matching tenant and correlation ID; a synthetic API-token sentinel was redacted before the handler. Events does not declare Logging as a runtime dependency, and Logging does not declare Events as a runtime dependency.
+
+The full integration evidence is in `events/docs/mission/GT-FRAMEWORK-009-RELEASE-FINAL.md`. The consolidated inventory is updated at `docs/inventario/CATALOGO-APLICATIVOS-GOUVEATECH.md`; there are no remaining public-homologation items for this release mission.
 
 ## Limitations (unchanged)
 
