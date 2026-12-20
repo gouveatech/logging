@@ -1,0 +1,70 @@
+# gouveatech/logging
+
+PSR-3 structured logging for PHP 8.1 to 8.5, built for multi-tenant applications: automatic **secret redaction before any output**, injection-safe formatters, locked and rotating file handlers, immutable per-request scope (correlation id, tenant) and an injectable clock. It has one runtime dependency, `psr/log`, and works without any other GouveaTech package.
+
+## Install
+
+```bash
+composer require gouveatech/logging
+```
+
+## Quick start
+
+```php
+use GouveaTech\Logging\Formatter\JsonFormatter;
+use GouveaTech\Logging\Handler\{LogDirectory, RotatingFileHandler, StderrHandler};
+use GouveaTech\Logging\{Level, Logger};
+
+$directory = LogDirectory::at('/var/log/myapp', create: true);   // absolute, validated, canonical
+
+$logger = new Logger('app', [
+    new RotatingFileHandler($directory, 'app.log', maxBytes: 10_485_760, maxFiles: 5, formatter: new JsonFormatter()),
+    new StderrHandler(Level::Error),
+]);
+
+$logger->info('Order {order} paid by {user}', ['order' => 1001, 'user' => 'ana']);
+$logger->error('Gateway failed', ['exception' => $e, 'password' => $secret]);   // password => [REDACTED]
+```
+
+Per request, derive an immutable copy; never mutate a shared logger:
+
+```php
+$requestLogger = $logger->withTenant('acme')->withCorrelationId($correlationId)->with(['route' => 'orders.show']);
+```
+
+## What it does
+
+| Area | Behavior |
+|---|---|
+| PSR-3 | `Logger` implements `Psr\Log\LoggerInterface`; all eight levels; `{placeholder}` interpolation; `exception` context key; unknown level throws `Psr\Log\InvalidArgumentException`. |
+| Redaction | Keys such as `password`, `token`, `api_key`, `authorization`, `cookie`, `secret`, `credentials` are replaced whole at any depth. Free text is scanned for bearer tokens, JWTs, URL credentials, `key=value` pairs, header lines, private-key blocks and well-known token formats. Add keys, patterns and an opt-in personal-data preset (e-mail, CPF, CNPJ, Luhn-checked cards). |
+| Injection safety | Text output escapes CR, LF, control characters, line separators and bidi overrides; JSON output is one object per line; a formatter producing more than one line is refused. |
+| Bounded work | Depth, items per array, total nodes, string length and message length are capped; invalid UTF-8 is repaired; recursion terminates. |
+| Handlers | `FileHandler`, `RotatingFileHandler` (size, count, age), `DailyFileHandler` (UTC day, retention days/count), `StderrHandler`, `StreamHandler`, `InMemoryHandler` (tests), `FilterHandler` (level band, predicate). |
+| Files | Only validated file names inside a canonical `LogDirectory`; symlinks refused; `flock` around every write and rotation; new files `0640` on POSIX. |
+| Channels | `LogManager` is an immutable map of independent loggers (`app`, `audit`, `security`...) with their own handlers and levels. |
+| Scope | `withTenant()`, `withCorrelationId()`, `withScope()` stamp fields into `extra` that call context and processors cannot override. `CorrelationMiddleware` (PSR-15, optional) validates inbound `X-Request-Id`. |
+| Failures | A failing handler never stops the others and is never silent: `FailurePolicy::Report` (default, to stderr) or `FailurePolicy::Throw` after all handlers ran. Records that cannot be redacted are not delivered. |
+| Testing | `FixedClock`, `InMemoryHandler`, `CollectingFailureReporter`. |
+| Core | `LoggingServiceProvider` (optional) registers `LogManager` and `Psr\Log\LoggerInterface`. |
+
+## What it does not do
+
+- It does not find every secret or personal datum in arbitrary text. Reliable redaction is by **key**; free-text scanning is best-effort. Keep secrets out of messages and put them in context under a sensitive key.
+- It does not impose a database schema, ship remote or queue handlers, or promise performance relative to other libraries. See [ARCHITECTURE.md](ARCHITECTURE.md) and [THREAT-MODEL.md](THREAT-MODEL.md).
+
+## Documentation
+
+- [docs/API.md](docs/API.md): contracts and configuration reference
+- [docs/INTEGRATION.md](docs/INTEGRATION.md): Core, multitenant, HTTP, workers, Fibers
+- [docs/AI.md](docs/AI.md) and [docs/ai/](docs/ai/): guidance for coding agents
+- [ARCHITECTURE.md](ARCHITECTURE.md), [THREAT-MODEL.md](THREAT-MODEL.md), [SECURITY.md](SECURITY.md), [CHANGELOG.md](CHANGELOG.md)
+- `examples/demo.php` (run `composer demo`) and `benchmarks/run.php` (run `composer benchmark`)
+
+## Quality gate
+
+`composer check` runs `composer validate --strict`, PHP lint, PHPUnit, PHPStan at the maximum level without baseline or ignores, `composer audit` and the demo. CI covers PHP 8.1 to 8.5 on Ubuntu and Windows.
+
+## License
+
+MIT. Copyright (c) 2026 Angelo Gouvea.

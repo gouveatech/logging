@@ -1,0 +1,13 @@
+# Changelog
+
+All notable changes to this package are documented here.
+
+## [Unreleased] - 0.1.0 candidate
+
+- Add a PSR-3 `Logger` with immutable scope (`with`, `withChannel`, `withTenant`, `withCorrelationId`, `withScope`), processors, per-handler levels and an explicit failure policy.
+- Add the `Redactor`: key-based redaction at any depth, pattern-based redaction of free text, opt-in personal-data preset, bounded depth/items/nodes/string length, UTF-8 repair, exception normalisation without arguments.
+- Add `TextFormatter` (control-character, line-separator and bidi escaping) and `JsonFormatter` (JSON Lines).
+- Add `FileHandler`, `RotatingFileHandler`, `DailyFileHandler`, `StderrHandler`, `StreamHandler`, `InMemoryHandler` and `FilterHandler`; safe `LogDirectory`; `flock`-protected writes and copy-truncate rotation.
+- Add `LogManager` channels, `CorrelationId` and the optional PSR-15 `CorrelationMiddleware`.
+- Add optional Core `LoggingServiceProvider` and Multitenant `TenantLogger` bridge.
+- Add injectable clocks (`SystemClock`, `FixedClock`), synthetic examples, security-focused tests, benchmarks and PHP 8.1 to 8.5 CI on Ubuntu and Windows.
