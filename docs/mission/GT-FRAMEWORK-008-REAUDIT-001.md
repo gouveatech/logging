@@ -69,4 +69,4 @@ Ambiente local: PHP 8.5.13, Windows, Composer 2.9.5.
 
 ## Publicação
 
-Commits funcionais enviados a `main` com identidade `Angelo Gouvea <256850759+angelogouvea-lab@users.noreply.github.com>`. O SHA final aprovado acima corresponde ao código coberto pela CI verde. Este relatório será commitado separadamente; não contém mudança funcional adicional.
+Commits funcionais enviados a `main` com identidade `Angelo Gouvea <256850759+angelogouvea-lab@users.noreply.github.com>`. O SHA final aprovado acima corresponde ao código coberto pela CI verde. Este relatório foi publicado em commit documental separado e não introduz mudança funcional adicional.
