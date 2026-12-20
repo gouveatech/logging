@@ -67,6 +67,7 @@ final class FileHandlerTest extends TestCase
         $handler->handle(new LogRecord(new DateTimeImmutable(), 'a', Level::Info, 'x'));
         $handler->close();
 
+        clearstatcache(true);
         $this->assertSame('0640', substr(sprintf('%o', fileperms($this->tmp . '/perm.log')), -4));
     }
 

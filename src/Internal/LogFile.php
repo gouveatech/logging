@@ -99,9 +99,13 @@ final class LogFile
             throw new RuntimeException('The opened log file is not the expected regular file.');
         }
 
-        if (!$existed && PHP_OS_FAMILY !== 'Windows' && !@chmod($this->path, $this->fileMode)) {
-            fclose($handle);
-            throw new RuntimeException('Unable to set the log file permissions.');
+        if (!$existed && PHP_OS_FAMILY !== 'Windows') {
+            $changed = @chmod($this->path, $this->fileMode);
+            clearstatcache(true, $this->path); // older PHP versions keep the lstat() result above cached
+            if (!$changed) {
+                fclose($handle);
+                throw new RuntimeException('Unable to set the log file permissions.');
+            }
         }
 
         return $this->handle = $handle;
