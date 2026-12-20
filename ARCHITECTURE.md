@@ -23,7 +23,7 @@ Logger::log($level, $message, $context)
   9. failures -> FailurePolicy              Report (reporter) or Throw (LoggingException) after step 8
 ```
 
-Redaction is step 7, after every component that can add data and before any destination, so every handler (including custom ones) only ever receives redacted records. Sensitive field names and values are both replaced; exact scalar values under sensitive keys are also scrubbed if copied into another field of the same record.
+Redaction is step 7, after every component that can add data and before any destination, so every handler (including custom ones) only ever receives redacted records. Sensitive field names and values are both replaced; non-empty string and finite numeric values under sensitive keys are also scrubbed if copied into another field of the same record.
 
 ## Components
 
