@@ -2,7 +2,7 @@
   "name": "gouveatech/logging",
   "description": "PSR-3 structured logging with automatic secret redaction, safe file handlers and tenant-aware context for the GouveaTech PHP Framework.",
   "type": "library",
-  "license": "MIT",
+  "license": "(MIT AND LicenseRef-GouveaTech-Source-Available-1.0)",
   "keywords": ["logging", "psr-3", "log", "redaction", "structured-logging", "json", "tenant", "security"],
   "homepage": "https://github.com/gouveatech/logging",
   "authors": [
@@ -21,14 +21,14 @@
     "psr/log": "^3.0"
   },
   "require-dev": {
-    "gouveatech/core": "^0.1.0",
-    "gouveatech/http": "^0.1.0",
+    "gouveatech/core": "^0.2.1",
+    "gouveatech/http": "^0.2.0",
     "gouveatech/multitenant": "^0.1.0",
     "phpstan/phpstan": "^2.1",
     "phpunit/phpunit": "^10.5"
   },
   "suggest": {
-    "gouveatech/core": "^0.1.0 for the optional Core service-provider integration",
+    "gouveatech/core": "^0.2.1 for the optional Core service-provider integration",
     "gouveatech/multitenant": "^0.1.0 for the optional tenant-bound logger adapter",
     "psr/http-server-middleware": "^1.0 for the optional correlation-id middleware",
     "ext-mbstring": "Faster and more precise character-safe truncation of long values"

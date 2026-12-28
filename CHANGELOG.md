@@ -2,7 +2,13 @@
 
 All notable changes to this package are documented here.
 
-## [Unreleased] - 0.1.0 candidate
+## 0.2.0 - 2026-12-27
+
+- Apply the approved GouveaTech source-available license terms. The published 0.1.0 release remains under its original terms.
+- Update the Composer install guidance and align development integration constraints to public Core `^0.2.1` and HTTP `^0.2.0`.
+- No PHP API or runtime requirements changed.
+
+## [0.1.0] - 2026-12-20
 
 - Add a PSR-3 `Logger` with immutable scope (`with`, `withChannel`, `withTenant`, `withCorrelationId`, `withScope`), processors, per-handler levels and an explicit failure policy.
 - Add the `Redactor`: key-based redaction at any depth, pattern-based redaction of free text, opt-in personal-data preset, bounded depth/items/nodes/string length, UTF-8 repair, exception normalisation without arguments.
