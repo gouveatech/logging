@@ -8,7 +8,7 @@ PSR-3 structured logging for PHP 8.1 to 8.5, built for multi-tenant applications
 composer require gouveatech/logging:^0.2
 ```
 
-Version `0.2.0` is the current source-available series. The published `0.1.0` release remains under its original MIT terms.
+Version `0.2.1` is the current source-available release. The published `0.1.0` release remains under its original MIT terms.
 
 ## Quick start
 
@@ -69,4 +69,4 @@ $requestLogger = $logger->withTenant('acme')->withCorrelationId($correlationId)-
 
 ## License
 
-Version 0.2.0 is source-available under the MIT License, Commons Clause 1.0 and GouveaTech Commercial Integration and Attribution Addendum 1.0. It permits free use, study, modification, redistribution and integration into commercial software and paid SaaS products with substantial independent functionality, including where the package contributes substantially to product value. Selling or hosting the Software itself, or a substantially equivalent renamed or mechanically modified package, remains restricted. Preserve original notices and identify authorship accurately. The published 0.1.0 release remains under its original terms. This is not an OSI-approved Open Source license. See [LICENSE](LICENSE).
+Versions 0.2.0 and 0.2.1 are source-available under the MIT License, Commons Clause 1.0 and GouveaTech Commercial Integration and Attribution Addendum 1.0. They permit free use, study, modification, redistribution and integration into commercial software and paid SaaS products with substantial independent functionality, including where the package contributes substantially to product value. Selling or hosting the Software itself, or a substantially equivalent renamed or mechanically modified package, remains restricted. Preserve original notices and identify authorship accurately. The published 0.1.0 release remains under its original terms. This is not an OSI-approved Open Source license. See [LICENSE](LICENSE).

@@ -19,7 +19,21 @@ use GouveaTech\Logging\Processor\StaticFieldsProcessor;
 use GouveaTech\Logging\Redaction\Redactor;
 use Psr\Log\LoggerInterface;
 
-require dirname(__DIR__) . '/vendor/autoload.php';
+$autoloadCandidates = [
+    dirname(__DIR__) . '/vendor/autoload.php',
+    dirname(__DIR__, 3) . '/autoload.php',
+];
+$autoload = null;
+foreach ($autoloadCandidates as $candidate) {
+    if (is_file($candidate)) {
+        $autoload = $candidate;
+        break;
+    }
+}
+if ($autoload === null) {
+    throw new RuntimeException('Composer autoloader not found.');
+}
+require $autoload;
 
 // A throw-away directory: the demo writes real files, then removes them.
 $directory = sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'gt-logging-demo-' . bin2hex(random_bytes(4));

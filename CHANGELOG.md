@@ -2,6 +2,11 @@
 
 All notable changes to this package are documented here.
 
+## 0.2.1 - 2026-12-28
+
+- Fix the distributed demo's Composer autoloader lookup when the package is installed under a consumer's `vendor/` directory.
+- Add an integration regression that runs the demo from the installed package layout.
+
 ## 0.2.0 - 2026-12-27
 
 - Apply the approved GouveaTech source-available license terms. The published 0.1.0 release remains under its original terms.
